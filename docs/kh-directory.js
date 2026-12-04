@@ -48,6 +48,7 @@ if(khPage==='characters'||khPage==='retired'){
 `;
 }
 khShadow.append(khStyle);
+khStyle.textContent+='\n:host .kh-birthday-age{font-size:13px;font-style:italic;color:var(--maroon);margin-top:3px;}';
 khStyle.textContent+=String.raw`
 :host .kh-ooc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 :host .kh-ooc-card{padding:18px;background:#fffaf6;border:1px solid var(--rose);border-top:4px solid var(--rust);border-radius:12px;min-width:0}
@@ -126,7 +127,16 @@ function personBadge(name){const s=D.statusByName&&D.statusByName[normalize(name
 function taggedText(source){let out=h(source||'');const entries=Object.values(D.statusByName||{}).filter(v=>v.name&&v.type&&!/^(active|living)$/i.test(v.type)).sort((a,b)=>b.name.length-a.name.length);const used=new Set();entries.forEach(v=>{const key=normalize(v.name);if(used.has(key))return;used.add(key);const term=h(v.name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');try{out=out.replace(new RegExp('(^|[^a-z0-9])('+term+')(?=$|[^a-z0-9])','gi'),(full,pre,match)=>pre+match+' '+badge(v.type));}catch(e){}});return out;}
 function photo(url,alt,cls){let u=String(url||'').trim();if(!/^https?:\/\//i.test(u))return '';const match=u.match(/(?:drive\.google\.com\/file\/d\/|[?&]id=)([A-Za-z0-9_-]{20,})/);if(match)u='https://drive.google.com/thumbnail?id='+match[1]+'&sz=w1200';return '<img class="'+h(cls)+'" src="'+h(u)+'" alt="'+h(alt)+'" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">';}
 function ageFrom(value){const x=String(value||'').trim();let y,m,d;if(/^\d{4}-\d\d-\d\d/.test(x)){[y,m,d]=x.slice(0,10).split('-').map(Number);}else{const dt=new Date(x);if(Number.isNaN(dt.getTime()))return null;y=dt.getUTCFullYear();m=dt.getUTCMonth()+1;d=dt.getUTCDate();}if(!y||y<1850||m<1||m>12||d<1||d>31)return null;const n=new Date(),yy=n.getFullYear(),mm=n.getMonth()+1,dd=n.getDate();const age=yy-y-(mm<m||(mm===m&&dd<d)?1:0);return age>=0&&age<150?age:null;}
-function parseBirthday(raw){const x=String(raw||'').trim();if(/^\d{4}-\d\d-\d\d/.test(x)){const [y,m,d]=x.slice(0,10).split('-').map(Number);return {m,d,y};}const dt=new Date(x);return Number.isNaN(dt.getTime())?null:{m:dt.getUTCMonth()+1,d:dt.getUTCDate(),y:dt.getUTCFullYear()};}
+function parseBirthday(raw){
+ const x=String(raw||'').trim();
+ let m,d,y=null;
+ let match=x.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:T.*)?$/);
+ if(match){y=Number(match[1]);m=Number(match[2]);d=Number(match[3]);}
+ else if((match=x.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?$/))){m=Number(match[1]);d=Number(match[2]);y=match[3]?Number(match[3]):null;}
+ else {if(!/\b\d{4}\b/.test(x))return null;const dt=new Date(x);if(Number.isNaN(dt.getTime()))return null;y=dt.getUTCFullYear();m=dt.getUTCMonth()+1;d=dt.getUTCDate();}
+ if(m<1||m>12||d<1||d>new Date(y||2024,m,0).getDate())return null;
+ return {m,d,y};
+}
 function khRefFact(label,value){return value===undefined||value===null||String(value).trim()===''?'':'<div class="kh-ref-fact"><span class="kh-ref-label">'+h(label)+'</span><span class="kh-ref-value">'+h(value)+'</span></div>';}
 function khRefPicture(url,name){return photo(url,name,'kh-ref-photo')||'<div class="kh-ref-photo-empty">No image</div>';}
 function khRefPeople(rows){return '<ul class="kh-ref-people">'+rows.map(x=>'<li><span class="kh-ref-person">'+h(x.person)+personBadge(x.person)+'</span><span class="kh-ref-role">'+h(x['Role / Job Title']||'Staff')+'</span></li>').join('')+'</ul>';}
@@ -300,10 +310,11 @@ function renderWanted(rows){
 const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function renderCalendar(){
  const groups=Array.from({length:12},()=>[]);
- (D.birthdays||[]).forEach(b=>{const date=parseBirthday(b['Date of Birth']);if(date&&date.m>=1&&date.m<=12&&date.d>=1&&date.d<=new Date(date.y,date.m,0).getDate())groups[date.m-1].push({day:date.d,name:b.Name,kind:'Birthday',status:b.Status,y:date.y});});
+ const year=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric'}).format(new Date()));
+ (D.birthdays||[]).forEach(b=>{const date=parseBirthday(b['Date of Birth']);if(!date||!b.Name)return;const age=date.y===null?null:year-date.y;groups[date.m-1].push({day:date.d,name:b.Name,kind:'Birthday',status:b.Status,npc:!!b['NPC ID'],age:age!==null&&age>=0&&age<150&&!/deceased/i.test(b.Status||'')?age:null});});
  (D.anniversaries||[]).forEach(a=>{const mo=months.findIndex(m=>m.toLowerCase()===String(a.Month||'').toLowerCase());const day=Number(a.Day);if(mo>=0&&day>=1&&day<=new Date(Number(a.Year)||2024,mo+1,0).getDate())groups[mo].push({day,name:a['Custom Event Name']||'Anniversary',kind:'Anniversary',y:a.Year});});
  const tabs='<div class="tabs" aria-label="Jump to month">'+months.map((m,i)=>'<button type="button" class="tab" data-month="'+(i+1)+'" aria-label="Go to '+m+'">'+m+'</button>').join('')+'</div>';
- return tabs+groups.map((group,i)=>{group.sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name));return '<section id="month-'+(i+1)+'" class="month-box"><div class="month-head"><div class="eyebrow">MONTH '+String(i+1).padStart(2,'0')+'</div><h3>'+months[i]+'</h3></div><div class="month-items">'+(group.length?group.map(x=>'<div class="date-entry"><div class="date-number">'+String(x.day).padStart(2,'0')+'</div><div class="event-line"><strong>'+h(x.name)+'</strong><span class="small-tag">'+h(x.kind)+'</span>'+(x.kind==='Birthday'?badge(x.status):'')+(x.kind==='Anniversary'&&x.y?'<span class="muted">Since '+h(x.y)+'</span>':'')+'</div></div>').join(''):'<p class="muted">No published entries for this month.</p>')+'</div></section>';}).join('');
+ return tabs+groups.map((group,i)=>{group.sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name));return '<section id="month-'+(i+1)+'" class="month-box"><div class="month-head"><div class="eyebrow">MONTH '+String(i+1).padStart(2,'0')+'</div><h3>'+months[i]+'</h3></div><div class="month-items">'+(group.length?group.map(x=>'<div class="date-entry"><div class="date-number">'+String(x.day).padStart(2,'0')+'</div><div class="event-line"><strong>'+h(x.name)+'</strong><span class="small-tag">'+h(x.npc?'NPC Birthday':x.kind)+'</span>'+(x.kind==='Birthday'&&!x.npc?badge(x.status):x.npc&&/deceased/i.test(x.status||'')?badge(x.status):'')+(x.kind==='Birthday'&&x.age!==null?'<div class="kh-birthday-age">turns '+x.age+'</div>':'')+(x.kind==='Anniversary'&&x.y?'<span class="muted">Since '+h(x.y)+'</span>':'')+'</div></div>').join(''):'<p class="muted">No published entries for this month.</p>')+'</div></section>';}).join('');
 }
 /** GitHub-native OOC and weekly activities calendar (separate from birthdays). */
 function khRenderOoc(rows){
