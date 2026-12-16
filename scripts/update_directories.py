@@ -29,7 +29,7 @@ whitelist={
  'alumni':{'School','Graduation Year','Character Name','Character ID','NPC ID','Status','derivedStatus','Degree / Major'},
  'relationships':{'Section','Category','Relationship Text','Open Slots'},
  'living':{'Neighborhood','Property Section','Building / Property','Residents','Residence Details','Availability','Open Roommate Slots'},
- 'wanted':{'Category','Status','Connection Title','Wanted By','Filled By','Tumblr Post URL'},
+ 'wanted':{'Connection ID','Category','Status','Connection Title','Wanted By','Filled By','Tumblr Post URL','Total Slots','Filled Slots','Wanted By Character ID','Age Range','Gender Preference','Plot Preview','Date Added'},
  'anniversaries':{'Month','Day','Year','Custom Event Name'},
  'birthdays':{'Name','Status','Date of Birth','Character ID','NPC ID'}
 }
