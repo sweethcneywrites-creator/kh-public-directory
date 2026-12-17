@@ -31,17 +31,24 @@ whitelist={
  'living':{'Neighborhood','Property Section','Building / Property','Residents','Residence Details','Availability','Open Roommate Slots'},
  'wanted':{'Connection ID','Category','Status','Connection Title','Wanted By','Filled By','Tumblr Post URL','Total Slots','Filled Slots','Wanted By Character ID','Age Range','Gender Preference','Plot Preview','Date Added'},
  'anniversaries':{'Month','Day','Year','Custom Event Name'},
- 'birthdays':{'Name','Status','Date of Birth','Character ID','NPC ID'}
+ 'birthdays':{'Name','Status','Date of Birth','Character ID','NPC ID'},
+ 'retiredFaceclaims':{'Faceclaim'}
 }
-allowed_status={'active','retired','deceased'}
+def public_character(row):
+    status=str(row.get('Status','')).strip().lower()
+    published=str(row.get('Published','')).strip().lower()
+    return published in {'','published'} and (status=='active' or all(x in {'npc','retired','deceased'} for x in re.split(r'\s*[,;]\s*',status)))
+
 for typ,fields in whitelist.items():
     rows=data.get(typ)
     if not isinstance(rows,list):raise SystemExit('Invalid or missing data section: '+typ)
     for row in rows:
         if not isinstance(row,dict) or set(row)-fields:
             raise SystemExit('Non-approved field in '+typ+'; refusing to publish')
-        if typ=='characters' and (str(row.get('Status','')).lower() not in allowed_status or str(row.get('Published','')).lower()=='unpublished'):
+        if typ=='characters' and not public_character(row):
             raise SystemExit('Found non-public character: refusing to publish')
+        if typ=='retiredFaceclaims' and (set(row)!={'Faceclaim'} or not isinstance(row['Faceclaim'],str) or not row['Faceclaim'].strip()):
+            raise SystemExit('Invalid retired faceclaim')
         if typ=='locations':
             if not isinstance(row.get('staff',[]),list) or not isinstance(row.get('hires',[]),list):raise SystemExit('Invalid location staffing')
             for staff in row['staff']:
@@ -82,3 +89,11 @@ pagefile('relationships',['relationships','statusByName'])
 pagefile('living',['living','statusByName'])
 pagefile('wanted',['wanted','statusByName'])
 pagefile('anniversaries',['anniversaries','birthdays'])
+
+# Final authoritative Taken FCs file; the old standalone job may run first.
+# Keep the compact legacy character field names; do not export profiles or notes here.
+data['takenFaceclaimCharacters']=[{'faceclaim':r['Faceclaim'],'name':r['Name'],'id':r.get('Character ID',''),'status':r['Status']} for r in data['characters'] if r.get('Faceclaim','').strip() and r.get('Name','').strip()]
+fc=dict(shared,characters=data['takenFaceclaimCharacters'],retiredFaceclaims=data['retiredFaceclaims'])
+path=Path('docs/takenfcs.json')
+path.write_text(json.dumps(fc,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
+print('takenfcs',len(path.read_bytes()),'bytes')
