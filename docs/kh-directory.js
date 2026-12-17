@@ -94,7 +94,7 @@ khStyle.textContent+=String.raw`
 const khBody=document.createElement('div');khBody.innerHTML=BODY_HTML;khShadow.append(khBody);
 
 khRoot.classList.add('coastal-directory');
-khRoot.dataset.build='20261217-relationship-fix';
+khRoot.dataset.build='20261217-relationship-source-v2';
 const initialPage=khPage;
 const initialCharacter=new URL(location.href).searchParams.get('character')||'';
 const siteUrl='';
@@ -247,6 +247,22 @@ function khRelationshipText(source,linked){
    const v=lookup[seq.map(t=>t.key).join(' ')];if(!v)continue;
    matches.push({start:seq[0].start,end:seq[n-1].end,v});i+=n-1;break;
   }
+ }
+ // Explicit singular status on an unlinked person: retain prose, attach badges at the named position.
+ // This is a display fallback, not a link or a new character record.
+ for(const a of raw.matchAll(/\s*\(((?:npc|retired|deceased)\b(?:\s*(?:[,;]|\band\b|&)\s*(?:npc|retired|deceased)\b)*)([^()]*)\)/gi)){
+  const end=a.index, before=raw.slice(0,end), word=before.match(/[\p{L}\p{M}][\p{L}\p{M}'’\-]*$/u);
+  if(!word||/^(?:and|or|open|is|are|was|were|of|the|with|children|parents|siblings|family)$/i.test(word[0]))continue;
+  if(matches.some(m=>m.end===end||m.start<end&&m.end>word.index))continue;
+  const tags=['npc','retired','deceased'].filter(t=>new RegExp('\\b'+t+'\\b','i').test(a[1]));
+  if(!tags.length)continue;
+  // Only status-only notes or a recognizable death date qualify; leave other mixed prose alone.
+  const remainder=a[2].trim().replace(/^[,;]\s*/, '');
+  if(remainder&&!/^(?:on\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,4}[-/])\b/i.test(remainder))continue;
+  let begin=word.index;
+  const prev=before.slice(0,begin).match(/([\p{L}\p{M}][\p{L}\p{M}'’\-]*)\s+$/u);
+  if(prev&&!/^(?:and|or|open|is|are|was|were|of|the|with|children|parents|siblings|family|father|mother|son|daughter|cousin|uncle|aunt|to|by|for|from)$/i.test(prev[1])&&!matches.some(m=>m.start<begin&&m.end>prev.index))begin=prev.index;
+  matches.push({start:begin,end,v:{name:raw.slice(begin,end),identity:'unlinked:'+begin,statuses:tags},explicit:true});
  }
  // Resolve all immediately preceding shared-surname names, with no guess on ambiguous aliases.
  for(const m of [...matches]){
@@ -494,7 +510,7 @@ function filterSetup(){if(!D)return;const values=[...new Set(items().map(facetOf
 khRoot.classList.add('embedded');
 $('search').oninput=render;$('filter').onchange=render;
 nav();updateHero();
-fetch(khDataBase+khPage+'.json',{cache:khPage==='takenfcs'?'no-store':'default'})
+fetch(khDataBase+khPage+'.json',{cache:['takenfcs','relationships'].includes(khPage)?'no-store':'default'})
  .then(res=>{if(!res.ok)throw new Error('HTTP '+res.status);return res.json();})
  .then(data=>{
   if(khPage==='takenfcs' && (!data || !Array.isArray(data.characters)))throw new Error('Taken Faceclaims feed did not contain a characters array');
