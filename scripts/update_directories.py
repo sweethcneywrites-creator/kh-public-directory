@@ -27,7 +27,7 @@ whitelist={
  'activities':{'Activity ID','Activity Name','Category','Schedule Display','Location','Season','Description'},
  'members':{'Activity ID','Character ID','NPC ID','person','Role'},
  'alumni':{'School','Graduation Year','Character Name','Character ID','NPC ID','Status','derivedStatus','Degree / Major'},
- 'relationships':{'Section','Category','Relationship Text','Open Slots'},
+ 'relationships':{'Section','Category','Relationship Text','Open Slots','Linked People'},
  'living':{'Neighborhood','Property Section','Building / Property','Residents','Residence Details','Availability','Open Roommate Slots'},
  'wanted':{'Connection ID','Category','Status','Connection Title','Wanted By','Filled By','Tumblr Post URL','Total Slots','Filled Slots','Wanted By Character ID','Age Range','Gender Preference','Plot Preview','Date Added'},
  'anniversaries':{'Month','Day','Year','Custom Event Name'},
@@ -46,6 +46,21 @@ for typ,fields in whitelist.items():
             if not isinstance(row.get('staff',[]),list) or not isinstance(row.get('hires',[]),list):raise SystemExit('Invalid location staffing')
             for staff in row['staff']:
                 if set(staff)-{'Position Type','Display Order','Role / Job Title','person','Location ID'}:raise SystemExit('Unexpected staff field')
+        if typ=='relationships':
+            linked=row.get('Linked People',[])
+            if not isinstance(linked,list):raise SystemExit('Invalid relationship identities')
+            seen=set()
+            for person in linked:
+                if not isinstance(person,dict) or set(person)!={'id','name','aliases','statuses'}:
+                    raise SystemExit('Unexpected relationship identity fields')
+                if not isinstance(person['id'],str) or not person['id'].strip() or not isinstance(person['name'],str) or not person['name'].strip():
+                    raise SystemExit('Invalid relationship identity')
+                if person['id'] in seen:raise SystemExit('Duplicate relationship identity')
+                seen.add(person['id'])
+                if not isinstance(person['aliases'],list) or not all(isinstance(v,str) for v in person['aliases']):
+                    raise SystemExit('Invalid relationship aliases')
+                if not isinstance(person['statuses'],list) or not all(isinstance(v,str) and v in {'npc','retired','deceased'} for v in person['statuses']):
+                    raise SystemExit('Invalid relationship statuses')
 if not isinstance(data.get('statusByName'),dict): raise SystemExit('Missing public badge names')
 allowed_theme={'rust','rose','cream','maroon','italic','link','paper','ink','line'}
 if not isinstance(data.get('theme'),dict) or set(data['theme'])-allowed_theme:raise SystemExit('Unexpected theme keys')
