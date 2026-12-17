@@ -94,7 +94,7 @@ khStyle.textContent+=String.raw`
 const khBody=document.createElement('div');khBody.innerHTML=BODY_HTML;khShadow.append(khBody);
 
 khRoot.classList.add('coastal-directory');
-khRoot.dataset.build='20261217-relationship-source-v2';
+khRoot.dataset.build='20261217-retirement-v1';
 const initialPage=khPage;
 const initialCharacter=new URL(location.href).searchParams.get('character')||'';
 const siteUrl='';
@@ -160,12 +160,12 @@ function khRefFact(label,value){return value===undefined||value===null||String(v
 function khRefPicture(url,name){return photo(url,name,'kh-ref-photo')||'<div class="kh-ref-photo-empty">No image</div>';}
 function khRefPeople(rows){return '<ul class="kh-ref-people">'+rows.map(x=>'<li><span class="kh-ref-person">'+h(x.person)+personBadge(x.person)+'</span><span class="kh-ref-role">'+h(x['Role / Job Title']||'Staff')+'</span></li>').join('')+'</ul>';}
 function personCard(c){
- const section=/^(retired|deceased)$/i.test(c.Status)?'retired':'characters';
+ const section=khArchiveStatus(c.Status)?'retired':'characters';
  const url=direct(section,c['Character ID']);const age=ageFrom(c['Date of Birth']);
  let facts=khRefFact('faceclaim',c.Faceclaim)+khRefFact('age',age===null?'':age)+khRefFact('pronouns',c.Pronouns)+khRefFact('neighborhood',c.Neighborhood)+khRefFact('occupation',c['Occupation (for jobs NOT listed on locations page)'])+khRefFact('in town',c['Time in Kismet Harbor']);
  let more=c['Custom Blurb']?'<div class="kh-ref-description">'+(c['__rich_Custom Blurb']||h(c['Custom Blurb']))+'</div>':'';
  let links='<div class="kh-ref-links">'+link(c['Blog URL'],'Blog')+link(c['Introduction URL'],'Biography')+'</div>';
- return '<article class="kh-ref-card"><div class="kh-ref-top">'+khRefPicture(c['Portrait URL'],c.Name)+'<div class="kh-ref-main"><div class="kh-ref-titleline"><h3 class="kh-ref-title"><a href="'+h(url)+'">'+h(c.Name)+'</a></h3>'+(c.Status&&!/^active$/i.test(c.Status)?'<span class="kh-ref-status">'+h(c.Status)+'</span>':'')+'</div><div class="kh-ref-facts">'+facts+'</div></div></div>'+more+links+'</article>';
+ return '<article class="kh-ref-card"><div class="kh-ref-top">'+khRefPicture(c['Portrait URL'],c.Name)+'<div class="kh-ref-main"><div class="kh-ref-titleline"><h3 class="kh-ref-title"><a href="'+h(url)+'">'+h(c.Name)+'</a></h3>'+(khArchiveStatus(c.Status)?'<span>'+khArchiveBadges(c.Status)+'</span>':'')+'</div><div class="kh-ref-facts">'+facts+'</div></div></div>'+more+links+'</article>';
 }
 function khLocationCard(l){
  const owners=(l.staff||[]).filter(x=>/^owner$/i.test(x['Position Type']||''));
@@ -182,7 +182,9 @@ function khLocationCard(l){
 function staffList(staff){return '<ul class="people-list">'+staff.map(x=>'<li>'+h(x.person)+personBadge(x.person)+(x['Role / Job Title']?' — '+h(x['Role / Job Title']):'')+'</li>').join('')+'</ul>';}
 function activityMembers(members){const sorted=members.slice().sort((a,b)=>String(a.person).localeCompare(String(b.person)));return '<ul class="kh-ref-people kh-activity-members">'+sorted.map(m=>'<li><span class="kh-ref-person">'+h(m.person)+personBadge(m.person)+'</span><span class="kh-ref-role">'+h(m.Role||'Member')+'</span></li>').join('')+'</ul>';}
 function khSortByName(rows,key){return rows.slice().sort((a,b)=>String(a[key]||'').localeCompare(String(b[key]||''),undefined,{sensitivity:'base',numeric:true})||String(a['Character ID']||'').localeCompare(String(b['Character ID']||'')));}
-function khPublicCharacter(c){return !/^unpublished$/i.test(String(c.Published||'').trim());}
+function khPublicCharacter(c){return /^(?:published)?$/i.test(String(c.Published||'').trim());}
+function khArchiveStatus(s){const parts=String(s||'').trim().toLowerCase().split(/\s*[,;]\s*/);return parts.every(x=>['npc','retired','deceased'].includes(x));}
+function khArchiveBadges(s){return ['npc','retired','deceased'].filter(x=>String(s||'').toLowerCase().split(/\s*[,;]\s*/).includes(x)).map(badge).join(' ');}
 // Both feed formats are supported: the standalone v1 Taken FC feed uses
 // lowercase keys; the directory v2 feed uses spreadsheet-style keys.
 // A faceclaim being 'taken' is not the character's Status; Status remains
@@ -197,14 +199,14 @@ function khTakenFaceclaims(){
    'Status':String(c.Status||c.status||'').trim(),
    'Published':String(c.Published||'Published').trim()
  }));
- return khSortByName(normalized.filter(c=>
-   khPublicCharacter(c) &&
-   /^(active|retired|deceased)$/i.test(c.Status) &&
-   c.Faceclaim !== ''
- ),'Faceclaim');
+ const linked=normalized.filter(c=>khPublicCharacter(c)&&(/^active$/i.test(c.Status)||khArchiveStatus(c.Status))&&c.Faceclaim&&c.Name);
+ const seen=new Set(),independent=[];
+ (D.retiredFaceclaims||[]).forEach(r=>{const face=String(r.Faceclaim||'').trim(),key=normalize(face);if(!key||seen.has(key))return;seen.add(key);independent.push({Faceclaim:face,Status:'retired faceclaim',independent:true});});
+ // Independent retirement is authoritative if a conflicting assignment slips through; audit flags it.
+ return khSortByName(linked.filter(c=>!seen.has(normalize(c.Faceclaim))).concat(independent),'Faceclaim');
 }
-function items(){switch(page){case 'ooc':return D.writers||[];case 'calendar':return D.sessions||[];case 'characters':return khSortByName(D.characters.filter(c=>khPublicCharacter(c)&&/^active$/i.test(c.Status)),'Name');case 'retired':return khSortByName(D.characters.filter(c=>khPublicCharacter(c)&&/^(retired|deceased)$/i.test(c.Status)),'Name');case 'takenfcs':return khTakenFaceclaims();case 'npcs':return D.npcs;case 'locations':return D.locations;case 'activities':return D.activities;case 'alumni':return D.alumni;case 'relationships':return D.relationships;case 'living':return D.living;case 'wanted':return D.wanted;case 'anniversaries':return (D.anniversaries||[]).concat(D.birthdays||[]);default:return [];}}
-function facetOf(r){switch(page){case 'ooc':return r.role||'';case 'calendar':return ''; case 'takenfcs':return '';case 'characters':case 'retired':case 'npcs':return r.Status;case 'locations':case 'living':return r.Neighborhood;case 'activities':case 'wanted':return r.Category;case 'alumni':return r.School;case 'relationships':return r.Section;default:return '';}}
+function items(){switch(page){case 'ooc':return D.writers||[];case 'calendar':return D.sessions||[];case 'characters':return khSortByName(D.characters.filter(c=>khPublicCharacter(c)&&/^active$/i.test(c.Status)),'Name');case 'retired':return khSortByName(D.characters.filter(c=>khPublicCharacter(c)&&khArchiveStatus(c.Status)),'Name');case 'takenfcs':return khTakenFaceclaims();case 'npcs':return D.npcs;case 'locations':return D.locations;case 'activities':return D.activities;case 'alumni':return D.alumni;case 'relationships':return D.relationships;case 'living':return D.living;case 'wanted':return D.wanted;case 'anniversaries':return (D.anniversaries||[]).concat(D.birthdays||[]);default:return [];}}
+function facetOf(r){switch(page){case 'ooc':return r.role||'';case 'calendar':return ''; case 'takenfcs':return r.independent?'retired faceclaim':khArchiveStatus(r.Status)?'retired character':'active character';case 'characters':case 'retired':case 'npcs':return r.Status;case 'locations':case 'living':return r.Neighborhood;case 'activities':case 'wanted':return r.Category;case 'alumni':return r.School;case 'relationships':return r.Section;default:return '';}}
 function sectionBlock(title,inside){return '<section class="section-group"><h3 class="group-title">'+h(title)+'</h3>'+inside+'</section>';}
 function groupBy(rows,field){const out={};rows.forEach(r=>{const key=String(r[field]||'Other').trim()||'Other';(out[key]||(out[key]=[])).push(r);});return out;}
 function khFaceclaimLetter(name){const first=String(name||'').trim().charAt(0).toUpperCase();return /^[A-Z]$/.test(first)?first:'#';}
@@ -215,12 +217,13 @@ function renderTakenFaceclaims(rows){
  if(!letters.length)return '<div class="empty">No taken faceclaims match your search.</div>';
  const nav='<div class="tabs kh-fc-alphabet" aria-label="Jump to faceclaim initial">'+letters.map(l=>'<button type="button" class="tab" data-jump="kh-fc-letter-'+h(l==='#'?'other':l)+'">'+h(l)+'</button>').join('')+'</div>';
  const body=letters.map(l=>'<section class="kh-fc-letter-section" id="kh-fc-letter-'+h(l==='#'?'other':l)+'"><h3 class="kh-fc-letter">'+h(l)+'</h3><div class="kh-fc-list">'+byLetter[l].map(c=>{
-  const profile=/^(retired|deceased)$/i.test(c.Status)?'retired':'characters';
+  if(c.independent)return '<article class="kh-fc-entry"><div class="kh-fc-face">'+h(c.Faceclaim)+'</div><div class="kh-fc-character"><span class="kh-fc-retired">retired faceclaim</span> · unavailable for use</div></article>';
+  const profile=khArchiveStatus(c.Status)?'retired':'characters';
   const name=c.Name||c['Full Name']||'';
   const url=direct(profile,c['Character ID']);
-  return '<article class="kh-fc-entry"><div class="kh-fc-face">'+h(c.Faceclaim)+'</div><div class="kh-fc-character"><span class="kh-fc-using">portrays</span> <a href="'+h(url)+'">'+h(name)+'</a>'+(/^(retired|deceased)$/i.test(c.Status)?' <span class="kh-fc-retired">'+h(c.Status)+'</span>':'')+'</div></article>';
+  return '<article class="kh-fc-entry"><div class="kh-fc-face">'+h(c.Faceclaim)+'</div><div class="kh-fc-character"><span class="kh-fc-using">portrays</span> <a href="'+h(url)+'">'+h(name)+'</a>'+(khArchiveStatus(c.Status)?' '+khArchiveBadges(c.Status):'')+'</div></article>';
  }).join('')+'</div></section>').join('');
- return '<p class="kh-registry-intro">All published active and retired character faceclaims are considered taken. Multiple characters sharing a faceclaim are displayed individually.</p>'+nav+body;
+ return '<p class="kh-registry-intro">Faceclaims attached to published active and retired characters, and independently retired faceclaims, are unavailable for use. Shared character faceclaims are displayed individually.</p>'+nav+body;
 }
 
 function khRelationshipText(source,linked){
@@ -510,7 +513,7 @@ function filterSetup(){if(!D)return;const values=[...new Set(items().map(facetOf
 khRoot.classList.add('embedded');
 $('search').oninput=render;$('filter').onchange=render;
 nav();updateHero();
-fetch(khDataBase+khPage+'.json',{cache:['takenfcs','relationships'].includes(khPage)?'no-store':'default'})
+fetch(khDataBase+khPage+'.json',{cache:['takenfcs','relationships','retired'].includes(khPage)?'no-store':'default'})
  .then(res=>{if(!res.ok)throw new Error('HTTP '+res.status);return res.json();})
  .then(data=>{
   if(khPage==='takenfcs' && (!data || !Array.isArray(data.characters)))throw new Error('Taken Faceclaims feed did not contain a characters array');
