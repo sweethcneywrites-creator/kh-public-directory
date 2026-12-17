@@ -223,45 +223,52 @@ function renderTakenFaceclaims(rows){
  return '<p class="kh-registry-intro">All published active and retired character faceclaims are considered taken. Multiple characters sharing a faceclaim are displayed individually.</p>'+nav+body;
 }
 
-function khRelationshipText(source){
- const raw=String(source||'').replace(/([\p{L}\p{M}]+)\s*\(((?:npc|retired|deceased)(?:\s*[,;]\s*(?:npc|retired|deceased))*)\)\s+([\p{L}\p{M}]+)(?=\s+(?:are|is|was|were|and|has|have)\b|[,.;&]|$)/giu,(all,given,types,surname)=>{
-  const key=normalize(given+' '+surname);return (D.statusByName||{})[key]?given+' '+surname+' ('+types+')':all;
+function khRelationshipText(source,linked){
+ const raw0=String(source||'');
+ const global=D.statusByName||{}, lookup=Object.create(null), local=Object.create(null), conflicts=new Set();
+ // Older/incomplete rows can still resolve an exact, unique public name; linked IDs take precedence.
+ Object.keys(global).forEach(k=>{const v=global[k];if(v&&v.name)lookup[k]={name:v.name,identity:normalize(v.name),statuses:['npc','retired','deceased'].filter(t=>(t==='npc'&&v.npc)||new RegExp('\\b'+t+'\\b','i').test(v.type||''))};});
+ (Array.isArray(linked)?linked:[]).forEach(v=>{
+  if(!v||!v.id||!v.name)return;
+  const person={name:v.name,identity:v.id,statuses:(v.statuses||[]).filter(t=>['npc','retired','deceased'].includes(t))};
+  [v.name,...(v.aliases||[])].forEach(n=>{const k=normalize(n);if(!k||!k.includes(' '))return;
+   if(local[k]&&local[k].identity!==person.identity)conflicts.add(k);else local[k]=person;
+  });
  });
+ Object.keys(local).forEach(k=>{if(!conflicts.has(k))lookup[k]=local[k];else delete lookup[k];});
+ // Move a status-only annotation inserted before a surname to after it, only on an exact match.
+ const raw=raw0.replace(/([\p{L}\p{M}]+)\s*\(((?:npc|retired|deceased)(?:\s*[,;]\s*(?:npc|retired|deceased))*)\)\s+([\p{L}\p{M}]+)(?=\s+(?:are|is|was|were|and|has|have)\b|[,.;&]|$)/giu,(all,given,types,surname)=>lookup[normalize(given+' '+surname)]?given+' '+surname+' ('+types+')':all);
  const tokens=s=>Array.from(s.matchAll(/[\p{L}\p{M}\p{N}]+/gu),m=>({key:normalize(m[0]),start:m.index,end:m.index+m[0].length}));
- const parts=tokens(raw),lookup=D.statusByName||{},matches=[];
+ const parts=tokens(raw),matches=[];
  const max=Math.min(12,Math.max(1,...Object.keys(lookup).map(k=>k.split(' ').length)));
  for(let i=0;i<parts.length;i++){
   for(let n=Math.min(max,parts.length-i);n>=2;n--){
    const seq=parts.slice(i,i+n);if(seq.slice(1).some((t,j)=>!/^[\s\-’'“”"]*$/.test(raw.slice(seq[j].end,t.start))))continue;
-   const v=lookup[seq.map(t=>t.key).join(' ')];if(!v||!v.name)continue;
+   const v=lookup[seq.map(t=>t.key).join(' ')];if(!v)continue;
    matches.push({start:seq[0].start,end:seq[n-1].end,v});i+=n-1;break;
   }
  }
- // Expand a shared surname only when the preceding given name + surname resolves exactly.
+ // Resolve all immediately preceding shared-surname names, with no guess on ambiguous aliases.
  for(const m of [...matches]){
   const words=tokens(raw.slice(m.start,m.end));if(words.length<2)continue;
-  const prefix=raw.slice(0,m.start),p=prefix.match(/([\p{L}\p{M}]+)\s*(?:&|\band\b|,)\s*$/iu);if(!p)continue;
-  if(matches.some(x=>x.start<prefix.length&&x.end>p.index))continue;
-  const key=normalize(p[1])+' '+words.slice(1).map(t=>t.key).join(' '),v=lookup[key];
-  if(v&&v.name&&v.name!==m.v.name&&(/retired|deceased|npc/i.test(m.v.type)||/retired|deceased|npc/i.test(v.type)||m.v.npc||v.npc||/^\s*\((?:npc|retired|deceased)\b/i.test(raw.slice(m.end))))matches.push({start:p.index,end:p.index+p[1].length,v,expanded:true});
+  let cursor=m.start;
+  while(cursor>0){
+   const prefix=raw.slice(0,cursor),p=prefix.match(/([\p{L}\p{M}]+)\s*(?:&|\band\b|,|,\s*&)\s*$/iu);if(!p)break;
+   if(matches.some(x=>x.start<cursor&&x.end>p.index))break;
+   const v=lookup[normalize(p[1])+' '+words.slice(1).map(t=>t.key).join(' ')];
+   if(!v||v.identity===m.v.identity)break;
+   if(!m.v.statuses.length&&!v.statuses.length&&!/^\s*\((?:npc|retired|deceased)\b/i.test(raw.slice(m.end)))break;
+   matches.push({start:p.index,end:p.index+p[1].length,v,expanded:true});cursor=p.index;
+  }
  }
  matches.sort((a,b)=>a.start-b.start);let out='',pos=0;
- for(const m of matches){if(m.start<pos)continue;out+=h(raw.slice(pos,m.start));
-  const types=new Set();if(m.v.npc||/npc/i.test(m.v.type))types.add('npc');if(/deceased/i.test(m.v.type))types.add('deceased');if(/retired/i.test(m.v.type))types.add('retired');
-  pos=m.end;
-  // Explicit adjacent status annotations supplement the directory's status record.
-  // Consume only status words at the beginning of a parenthetical; preserve other notes.
-  let note='';
-  const suffix=raw.slice(pos).match(/^\s*\(([^()]*)\)/);
-  if(suffix){
-   const status=suffix[1].trim().match(/^(?:npc|deceased|retired)\b(?:\s*(?:[,;]|\band\b|&)\s*(?:npc|deceased|retired)\b)*/i);
-   if(status){
-    for(const word of status[0].match(/\b(?:npc|deceased|retired)\b/gi))types.add(word.toLowerCase());
-    note=suffix[1].trim().slice(status[0].length).replace(/^[\s,;]+/,'');pos+=suffix[0].length;
-   }
+ for(const m of matches){if(m.start<pos)continue;out+=h(raw.slice(pos,m.start));pos=m.end;
+  let note='';const suffix=raw.slice(pos).match(/^\s*\(([^()]*)\)/);
+  if(suffix){const status=suffix[1].trim().match(/^(?:npc|deceased|retired)\b(?:\s*(?:[,;]|\band\b|&)\s*(?:npc|deceased|retired)\b)*/i);
+   if(status){note=suffix[1].trim().slice(status[0].length).replace(/^[\s,;]+/,'');pos+=suffix[0].length;}
   }
   const label=h(m.expanded?m.v.name:raw.slice(m.start,m.end));
-  const badges=['npc','retired','deceased'].filter(t=>types.has(t)).map(badge).join(' ');
+  const badges=['npc','retired','deceased'].filter(t=>m.v.statuses.includes(t)).map(badge).join(' ');
   out+=badges?'<span class="kh-rel-person">'+label+' '+badges+'</span>':label;
   if(note)out+=' <span class="kh-rel-note">('+h(note)+')</span>';
  }
@@ -275,7 +282,7 @@ function renderRelationship(rows){
   return '<section class="section-group kh-relationship-section"><h3 class="group-title">'+h(section)+'</h3>'+groups.map(([category,arr])=>
    '<h4 class="kh-relationship-category">'+h(category)+'</h4><div class="kh-family-grid">'+arr.map(r=>{
     const slots=Number(r['Open Slots'])||0;
-    return '<article class="kh-family-card"><div class="kh-family-content">'+khRelationshipText(r['Relationship Text'])+'</div>'+
+    return '<article class="kh-family-card"><div class="kh-family-content">'+khRelationshipText(r['Relationship Text'],r['Linked People'])+'</div>'+
      (slots>0?'<span class="kh-open-slots">'+slots+' open '+(slots===1?'slot':'slots')+'</span>':'')+'</article>';
    }).join('')+'</div>').join('')+'</section>';
  }).join('');
