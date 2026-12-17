@@ -64,7 +64,7 @@ if(khPage==='wanted')khStyle.textContent+=String.raw`
 
 :host .kh-hero{display:none!important}
 `;
-if(khPage==='relationships')khStyle.textContent+=String.raw` .kh-relationship-section .kh-family-card{padding:12px 15px;gap:6px;border-top-width:2px;box-shadow:none;text-transform:lowercase}.kh-relationship-section .kh-family-content{line-height:1.55;font-size:14px}.kh-relationship-section .kh-rel-person{display:inline;}.kh-relationship-section .kh-rel-person .badge{margin-left:2px;text-transform:lowercase;white-space:nowrap}.kh-relationship-section .kh-rel-note{font-size:.92em;font-style:italic}.kh-relationship-section .kh-open-slots{padding:2px 8px;text-transform:lowercase}`;
+if(khPage==='relationships')khStyle.textContent+=String.raw` .kh-relationship-section .kh-family-card{padding:12px 15px;gap:6px;border-top-width:2px;box-shadow:none;text-transform:lowercase}.kh-relationship-section .kh-family-content{line-height:1.55;font-size:14px}.kh-relationship-section .kh-rel-person{display:inline;font-weight:400;}.kh-relationship-section .kh-rel-person .badge{margin-left:2px;text-transform:lowercase;white-space:nowrap}.kh-relationship-section .kh-rel-note{font-size:.92em;font-style:italic}.kh-relationship-section .kh-open-slots{padding:2px 8px;text-transform:lowercase}`;
 khShadow.append(khStyle);
 khStyle.textContent+='\n:host .kh-birthday-age{font-size:13px;font-style:italic;color:var(--maroon);margin-top:3px;}';
 khStyle.textContent+=String.raw`
@@ -243,15 +243,27 @@ function khRelationshipText(source){
   const prefix=raw.slice(0,m.start),p=prefix.match(/([\p{L}\p{M}]+)\s*(?:&|\band\b|,)\s*$/iu);if(!p)continue;
   if(matches.some(x=>x.start<prefix.length&&x.end>p.index))continue;
   const key=normalize(p[1])+' '+words.slice(1).map(t=>t.key).join(' '),v=lookup[key];
-  if(v&&v.name&&v.name!==m.v.name&&(/retired|deceased|npc/i.test(m.v.type)||/retired|deceased|npc/i.test(v.type)||m.v.npc||v.npc))matches.push({start:p.index,end:p.index+p[1].length,v,expanded:true});
+  if(v&&v.name&&v.name!==m.v.name&&(/retired|deceased|npc/i.test(m.v.type)||/retired|deceased|npc/i.test(v.type)||m.v.npc||v.npc||/^\s*\((?:npc|retired|deceased)\b/i.test(raw.slice(m.end))))matches.push({start:p.index,end:p.index+p[1].length,v,expanded:true});
  }
  matches.sort((a,b)=>a.start-b.start);let out='',pos=0;
  for(const m of matches){if(m.start<pos)continue;out+=h(raw.slice(pos,m.start));
-  const types=[];if(m.v.npc||/npc/i.test(m.v.type))types.push('npc');if(/deceased/i.test(m.v.type))types.push('deceased');if(/retired/i.test(m.v.type))types.push('retired');
-  const label=h(m.expanded?m.v.name:raw.slice(m.start,m.end));out+=types.length?'<span class="kh-rel-person"><strong>'+label+'</strong> '+types.map(badge).join(' ')+'</span>':label;
+  const types=new Set();if(m.v.npc||/npc/i.test(m.v.type))types.add('npc');if(/deceased/i.test(m.v.type))types.add('deceased');if(/retired/i.test(m.v.type))types.add('retired');
   pos=m.end;
-  // Strip only redundant, immediately adjacent status words; keep dates and other notes verbatim.
-  if(types.length){const suffix=raw.slice(pos).match(/^\s*\(([^()]*)\)/);if(suffix){let note=suffix[1].trim();const status=note.match(/^(npc|deceased|retired)(?:\s*[,;]\s*(npc|deceased|retired))?(?=\s|$|[,;])/i);if(status&&[status[1],status[2]].filter(Boolean).every(x=>types.includes(x.toLowerCase()))){note=note.slice(status[0].length).replace(/^[\s,;]+/,'');if(note)out+=' <span class="kh-rel-note">('+h(note)+')</span>';pos+=suffix[0].length;}}}
+  // Explicit adjacent status annotations supplement the directory's status record.
+  // Consume only status words at the beginning of a parenthetical; preserve other notes.
+  let note='';
+  const suffix=raw.slice(pos).match(/^\s*\(([^()]*)\)/);
+  if(suffix){
+   const status=suffix[1].trim().match(/^(?:npc|deceased|retired)\b(?:\s*(?:[,;]|\band\b|&)\s*(?:npc|deceased|retired)\b)*/i);
+   if(status){
+    for(const word of status[0].match(/\b(?:npc|deceased|retired)\b/gi))types.add(word.toLowerCase());
+    note=suffix[1].trim().slice(status[0].length).replace(/^[\s,;]+/,'');pos+=suffix[0].length;
+   }
+  }
+  const label=h(m.expanded?m.v.name:raw.slice(m.start,m.end));
+  const badges=['npc','retired','deceased'].filter(t=>types.has(t)).map(badge).join(' ');
+  out+=badges?'<span class="kh-rel-person">'+label+' '+badges+'</span>':label;
+  if(note)out+=' <span class="kh-rel-note">('+h(note)+')</span>';
  }
  return out+h(raw.slice(pos));
 }
